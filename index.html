@@ -1,0 +1,1983 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+
+// Impor Firebase (WAJIB ADA)
+// Pastikan Anda telah menginstal firebase: npm install firebase
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updatePassword,
+  signOut,
+  onAuthStateChanged,
+  signInAnonymously,
+  signInWithCustomToken
+} from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  addDoc,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  getDocs,
+  getDoc,
+  setLogLevel
+} from 'firebase/firestore';
+import {
+  getStorage,
+  ref,
+  uploadBytesResumable,
+  getDownloadURL,
+  deleteObject
+} from 'firebase/storage';
+
+// Impor Ikon (lucide-react)
+// Pastikan Anda telah menginstal: npm install lucide-react
+import {
+  LayoutDashboard,
+  Building,
+  HardDrive,
+  Users,
+  GraduationCap,
+  Mail,
+  Settings,
+  LogOut,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  Edit,
+  Trash,
+  Printer,
+  Save,
+  X,
+  Upload,
+  User,
+  KeyRound,
+  Eye,
+  EyeOff,
+  UserPlus,
+  Loader2,
+  AlertCircle,
+  CheckCircle,
+  FileText,
+  Inbox,
+  Send,
+  Building2,
+  Library,
+  Briefcase,
+  UserCheck,
+  UserX,
+  UserCog
+} from 'lucide-react';
+
+// --- Konfigurasi Firebase ---
+// Variabel ini AKAN DISEDIAKAN oleh lingkungan Canvas
+// JANGAN UBAH CARA VARIABEL INI DIAMBIL
+const firebaseConfig = typeof __firebase_config !== 'undefined'
+  ? JSON.parse(__firebase_config)
+  : {
+    apiKey: "YOUR_API_KEY", // Ganti dengan config Anda jika testing di luar Canvas
+    authDomain: "YOUR_AUTH_DOMAIN",
+    projectId: "YOUR_PROJECT_ID",
+    storageBucket: "YOUR_STORAGE_BUCKET",
+    messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+    appId: "YOUR_APP_ID"
+  };
+
+// Variabel ini AKAN DISEDIAKAN oleh lingkungan Canvas
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-sadis-app';
+
+// --- Inisialisasi Firebase ---
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const storage = getStorage(app);
+
+// Aktifkan log debug Firestore
+setLogLevel('Debug');
+
+// --- Opsi Konstanta ---
+const OPSI_KONDISI = ["Baik", "Rusak Ringan", "Rusak Sedang", "Rusak Berat"];
+const OPSI_JK = ["Laki-laki", "Perempuan"];
+const OPSI_AGAMA = ["Islam", "Kristen Protestan", "Kristen Katolik", "Hindu", "Buddha", "Khonghucu", "Lainnya"];
+const OPSI_JENIS_PEGAWAI = ["PTK", "Tendik"];
+const OPSI_STATUS_SISWA = ["Aktif", "Keluar", "Tamat"];
+
+// --- Komponen Bantuan ---
+
+// Komponen Notifikasi (Pengganti Alert)
+function Notification({ message, type, onClose }) {
+  const isSuccess = type === 'success';
+  const bgColor = isSuccess ? 'bg-green-100 border-green-400 text-green-700' : 'bg-red-100 border-red-400 text-red-700';
+  const Icon = isSuccess ? CheckCircle : AlertCircle;
+
+  useEffect(() => {
+    const timer = setTimeout(onClose, 5000); // Tutup otomatis setelah 5 detik
+    return () => clearTimeout(timer);
+  }, [onClose]);
+
+  return (
+    <div className={`fixed top-5 right-5 max-w-sm w-full z-50 p-4 rounded-lg border ${bgColor} shadow-lg animate-fade-in-down`} role="alert">
+      <div className="flex items-center">
+        <Icon className="w-5 h-5 mr-3 flex-shrink-0" />
+        <span className="flex-1">{message}</span>
+        <button onClick={onClose} className="ml-3 -mr-1 -my-1 p-1 rounded-full hover:bg-black/10 transition-colors">
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Komponen Loading Spinner
+function LoadingSpinner({ fullScreen = false }) {
+  if (fullScreen) {
+    return (
+      <div className="fixed inset-0 bg-white/70 flex items-center justify-center z-[9999]">
+        <Loader2 className="w-16 h-16 text-blue-600 animate-spin" />
+      </div>
+    );
+  }
+  return <Loader2 className="w-5 h-5 text-white animate-spin" />;
+}
+
+// Komponen Modal
+function Modal({ isOpen, onClose, title, children }) {
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4 animate-fade-in">
+      <div
+        className="bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col animate-scale-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header Modal */}
+        <div className="flex items-center justify-between p-4 border-b">
+          <h3 className="text-xl font-semibold text-gray-800">{title}</h3>
+          <button
+            onClick={onClose}
+            className="text-gray-400 hover:text-gray-600 p-1 rounded-full hover:bg-gray-100 transition-colors"
+          >
+            <X className="w-6 h-6" />
+          </button>
+        </div>
+        {/* Konten Modal */}
+        <div className="p-6 overflow-y-auto">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --- Komponen Halaman Login ---
+function Login({ onLoginSuccess }) {
+  const [email, setEmail] = useState('admin@sekolah.id');
+  const [password, setPassword] = useState('admin123');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  // Coba auto-login dengan token (jika ada)
+  useEffect(() => {
+    const attemptLogin = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          console.log("Mencoba login dengan custom token...");
+          setLoading(true);
+          const userCredential = await signInWithCustomToken(auth, __initial_auth_token);
+          console.log("Login dengan custom token berhasil:", userCredential.user.uid);
+          onLoginSuccess(userCredential.user);
+        } else {
+          console.log("Token custom tidak ditemukan. Menunggu login manual.");
+          // Fallback ke login anonim jika diperlukan, atau biarkan user login manual
+           // const userCredential = await signInAnonymously(auth);
+           // console.log("Login anonim berhasil:", userCredential.user.uid);
+           // onLoginSuccess(userCredential.user);
+           // Jika Anda *hanya* ingin login dengan email/pass, hapus block signInAnonymously ini
+        }
+      } catch (err) {
+        console.error("Gagal auto-login:", err);
+        // Jika gagal, biarkan user login manual
+      } finally {
+        setLoading(false);
+      }
+    };
+    attemptLogin();
+  }, [onLoginSuccess]);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      console.log("Login dengan email/password berhasil:", userCredential.user.uid);
+      onLoginSuccess(userCredential.user);
+    } catch (err) {
+      console.error("Gagal login:", err.code, err.message);
+      if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
+        setError('Email atau password salah.');
+      } else if (err.code === 'auth/user-not-found') {
+        setError('Pengguna tidak ditemukan.');
+      } else {
+        setError('Terjadi kesalahan saat login.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return <LoadingSpinner fullScreen={true} />;
+  }
+
+  return (
+    <div className="flex items-center justify-center min-h-screen bg-gray-100 font-inter">
+      <div className="w-full max-w-md p-8 space-y-8 bg-white rounded-2xl shadow-xl">
+        <div className="text-center">
+          <Building2 className="w-16 h-16 mx-auto text-blue-600" />
+          <h2 className="mt-6 text-3xl font-bold text-gray-900">
+            Sistem Administrasi Sekolah
+          </h2>
+          <p className="mt-2 text-sm text-gray-600">
+            Selamat datang! Silakan login.
+          </p>
+        </div>
+        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+          {error && (
+            <div className="p-3 text-sm text-red-700 bg-red-100 border border-red-300 rounded-lg">
+              {error}
+            </div>
+          )}
+          <div className="space-y-4 rounded-md shadow-sm">
+            <div>
+              <label htmlFor="email-address" className="sr-only">
+                Email
+              </label>
+              <input
+                id="email-address"
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                className="relative block w-full px-3 py-3 text-gray-900 placeholder-gray-500 border border-gray-300 rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
+                placeholder="Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            <div className="relative">
+              <label htmlFor="password" className="sr-only">
+                Password
+              </label>
+              <input
+                id="password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                className="relative block w-full px-3 py-3 text-gray-900 placeholder-gray-500 border border-gray-300 rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 focus:z-10 sm:text-sm"
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute inset-y-0 right-0 z-20 flex items-center pr-3 text-gray-500 hover:text-gray-700"
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="relative flex justify-center w-full px-4 py-3 text-sm font-medium text-white bg-blue-600 border border-transparent rounded-lg group hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-300 transition-colors"
+            >
+              {loading ? <LoadingSpinner /> : 'Login'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// --- Komponen Layout Utama (Sidebar & Header) ---
+
+// Komponen Sidebar
+function Sidebar({ currentPage, onPageChange, onLogout }) {
+  const [openMenus, setOpenMenus] = useState({});
+
+  const toggleMenu = (menu) => {
+    setOpenMenus(prev => ({ ...prev, [menu]: !prev[menu] }));
+  };
+
+  const NavItem = ({ icon, label, page, subItem = false }) => {
+    const isActive = currentPage === page;
+    const baseClasses = "flex items-center w-full px-4 py-2.5 rounded-lg transition-colors";
+    const activeClasses = "bg-blue-600 text-white shadow-md";
+    const inactiveClasses = "text-gray-600 hover:bg-gray-100 hover:text-gray-900";
+    const subItemClasses = subItem ? "pl-12" : "";
+
+    return (
+      <button
+        onClick={() => onPageChange(page)}
+        className={`${baseClasses} ${isActive ? activeClasses : inactiveClasses} ${subItemClasses}`}
+      >
+        {icon && React.createElement(icon, { className: "w-5 h-5 mr-3" })}
+        <span className="font-medium">{label}</span>
+      </button>
+    );
+  };
+
+  const NavGroup = ({ icon, label, menuKey, children }) => {
+    const isOpen = !!openMenus[menuKey];
+    return (
+      <div>
+        <button
+          onClick={() => toggleMenu(menuKey)}
+          className="flex items-center justify-between w-full px-4 py-2.5 text-gray-600 rounded-lg hover:bg-gray-100 hover:text-gray-900 transition-colors"
+        >
+          <div className="flex items-center">
+            {icon && React.createElement(icon, { className: "w-5 h-5 mr-3" })}
+            <span className="font-medium">{label}</span>
+          </div>
+          <ChevronRight className={`w-5 h-5 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+        </button>
+        {isOpen && (
+          <div className="py-1 pl-4 space-y-1">
+            {children}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <nav className="flex flex-col h-full p-4 space-y-1 bg-white border-r border-gray-200 shadow-sm w-64">
+      <div className="flex items-center px-4 py-2 mb-4">
+        <Building2 className="w-8 h-8 text-blue-600" />
+        <span className="ml-3 text-xl font-bold text-gray-800">SADIS</span>
+      </div>
+      <NavItem icon={LayoutDashboard} label="Dashboard" page="dashboard" />
+      <NavItem icon={Building} label="Data Sekolah" page="data-sekolah" />
+      
+      <NavGroup icon={HardDrive} label="Data Sarpras" menuKey="sarpras">
+        <NavItem icon={Library} label="Sarana" page="sarana" subItem={true} />
+        <NavItem icon={Building} label="Prasarana" page="prasarana" subItem={true} />
+      </NavGroup>
+
+      <NavGroup icon={Users} label="Data Pegawai" menuKey="pegawai">
+        <NavItem icon={Briefcase} label="PTK" page="ptk" subItem={true} />
+        <NavItem icon={UserCog} label="Tendik" page="tendik" subItem={true} />
+      </NavGroup>
+
+      <NavGroup icon={GraduationCap} label="Data Siswa" menuKey="siswa">
+        <NavItem icon={UserCheck} label="Data Siswa" page="siswa" subItem={true} />
+        <NavItem icon={UserX} label="Siswa Keluar" page="siswa-keluar" subItem={true} />
+        <NavItem icon={UserCheck} label="Siswa Tamat" page="siswa-tamat" subItem={true} />
+      </NavGroup>
+
+      <NavGroup icon={Mail} label="Persuratan" menuKey="surat">
+        <NavItem icon={Send} label="Surat Keluar" page="surat-keluar" subItem={true} />
+        <NavItem icon={Inbox} label="Surat Masuk" page="surat-masuk" subItem={true} />
+      </NavGroup>
+
+      <NavGroup icon={Settings} label="Pengaturan" menuKey="pengaturan">
+        <NavItem icon={KeyRound} label="Ubah Password" page="ubah-password" subItem={true} />
+        <NavItem icon={UserPlus} label="Tambah Pengguna" page="tambah-pengguna" subItem={true} />
+      </NavGroup>
+
+      <div className="flex-grow"></div>
+      <button
+        onClick={onLogout}
+        className="flex items-center w-full px-4 py-2.5 text-red-600 rounded-lg hover:bg-red-50 hover:text-red-700 transition-colors"
+      >
+        <LogOut className="w-5 h-5 mr-3" />
+        <span className="font-medium">Exit</span>
+      </button>
+    </nav>
+  );
+}
+
+// Komponen Header
+function Header({ user }) {
+  const displayName = user ? (user.email || 'Pengguna') : 'Loading...';
+  const displayInitial = user ? (user.email ? user.email[0].toUpperCase() : 'U') : 'A';
+
+  return (
+    <header className="flex items-center justify-between h-16 px-6 bg-white border-b border-gray-200">
+      <h1 className="text-xl font-semibold text-gray-800">Administrasi Sekolah</h1>
+      <div className="flex items-center space-x-3">
+        <span className="text-sm font-medium text-gray-600 hidden sm:block">
+          {displayName}
+        </span>
+        <div className="w-9 h-9 bg-blue-600 rounded-full flex items-center justify-center text-white font-bold">
+          {displayInitial}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+// --- Komponen Halaman Konten ---
+
+// Halaman Dashboard
+function Dashboard({ db, appId }) {
+  const [counts, setCounts] = useState({
+    sarana: 0,
+    prasarana: 0,
+    ptk: 0,
+    tendik: 0,
+    siswaAktif: 0,
+    suratMasuk: 0,
+    suratKeluar: 0,
+  });
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const fetchCounts = async () => {
+      setLoading(true);
+      try {
+        const getCount = async (collectionName, field, value) => {
+          let q;
+          if (field && value) {
+            q = query(collection(db, `/artifacts/${appId}/public/data/${collectionName}`), where(field, "==", value));
+          } else {
+            q = collection(db, `/artifacts/${appId}/public/data/${collectionName}`);
+          }
+          const snapshot = await getDocs(q);
+          return snapshot.size;
+        };
+
+        const [
+          sarana, prasarana, ptk, tendik, siswaAktif, suratMasuk, suratKeluar
+        ] = await Promise.all([
+          getCount('sarana'),
+          getCount('prasarana'),
+          getCount('pegawai', 'jenis', 'PTK'),
+          getCount('pegawai', 'jenis', 'Tendik'),
+          getCount('siswa', 'status', 'Aktif'),
+          getCount('suratMasuk'),
+          getCount('suratKeluar'),
+        ]);
+
+        setCounts({ sarana, prasarana, ptk, tendik, siswaAktif, suratMasuk, suratKeluar });
+      } catch (error) {
+        console.error("Gagal mengambil data dashboard:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchCounts();
+  }, [db, appId]);
+
+  const StatCard = ({ title, value, icon, color }) => {
+    const Icon = icon;
+    return (
+      <div className={`p-6 bg-white rounded-xl shadow-md flex items-center space-x-4 border-l-4 ${color}`}>
+        <div className="p-3 bg-gray-100 rounded-full">
+          <Icon className="w-6 h-6 text-gray-700" />
+        </div>
+        <div>
+          <p className="text-sm font-medium text-gray-500">{title}</p>
+          {loading ? (
+            <div className="w-12 h-6 mt-1 bg-gray-200 rounded animate-pulse"></div>
+          ) : (
+            <p className="text-3xl font-bold text-gray-900">{value}</p>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="p-6">
+      <h2 className="text-2xl font-semibold text-gray-800 mb-6">Dashboard</h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <StatCard title="Total Sarana" value={counts.sarana} icon={Library} color="border-blue-500" />
+        <StatCard title="Total Prasarana" value={counts.prasarana} icon={Building} color="border-blue-500" />
+        <StatCard title="Jumlah PTK" value={counts.ptk} icon={Briefcase} color="border-green-500" />
+        <StatCard title="Jumlah Tendik" value={counts.tendik} icon={UserCog} color="border-green-500" />
+        <StatCard title="Siswa Aktif" value={counts.siswaAktif} icon={UserCheck} color="border-yellow-500" />
+        <StatCard title="Surat Masuk" value={counts.suratMasuk} icon={Inbox} color="border-purple-500" />
+        <StatCard title="Surat Keluar" value={counts.suratKeluar} icon={Send} color="border-purple-500" />
+      </div>
+      {/* Di sini bisa ditambahkan chart atau info lain */}
+    </div>
+  );
+}
+
+// Halaman Data Sekolah
+function DataSekolah({ db, appId, storage, setNotification }) {
+  const [formData, setFormData] = useState({
+    nama: '',
+    npsn: '',
+    nss: '',
+    alamat: '',
+    desa: '',
+    kecamatan: '',
+    kabupaten: '',
+    provinsi: '',
+    kodePos: '',
+    telepon: '',
+    email: '',
+    website: '',
+    kepalaSekolah: '',
+    nipKepsek: '',
+    logoURL: '',
+  });
+  const [logoFile, setLogoFile] = useState(null);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [loadingData, setLoadingData] = useState(true);
+  
+  const docRef = useMemo(() => doc(db, `/artifacts/${appId}/public/data/sekolah/profile`), [db, appId]);
+
+  // Load data sekolah
+  useEffect(() => {
+    setLoadingData(true);
+    const unsub = onSnapshot(docRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setFormData(data);
+        if (data.logoURL) {
+          updateFavicon(data.logoURL);
+        }
+      } else {
+        console.log("Belum ada data sekolah.");
+      }
+      setLoadingData(false);
+    }, (error) => {
+      console.error("Gagal load data sekolah: ", error);
+      setNotification({ type: 'error', message: 'Gagal memuat data sekolah.' });
+      setLoadingData(false);
+    });
+
+    return () => unsub();
+  }, [docRef, setNotification]);
+
+  const updateFavicon = (url) => {
+    let link = document.querySelector("link[rel~='icon']");
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.getElementsByTagName('head')[0].appendChild(link);
+    }
+    link.href = url;
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      // Validasi ukuran
+      if (file.size > 1024 * 1024) { // 1MB
+        setNotification({ type: 'error', message: 'Ukuran file logo tidak boleh lebih dari 1 MB.' });
+        return;
+      }
+      // Validasi tipe
+      if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
+        setNotification({ type: 'error', message: 'Format file harus JPG, JPEG, atau PNG.' });
+        return;
+      }
+      setLogoFile(file);
+      // Preview
+      setFormData(prev => ({ ...prev, logoURL: URL.createObjectURL(file) }));
+    }
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+
+    let finalData = { ...formData };
+    
+    // 1. Handle Upload Logo
+    if (logoFile) {
+      const storagePath = `artifacts/${appId}/uploads/logo/${logoFile.name}_${Date.now()}`;
+      const storageRef = ref(storage, storagePath);
+      const uploadTask = uploadBytesResumable(storageRef, logoFile);
+
+      try {
+        await new Promise((resolve, reject) => {
+          uploadTask.on(
+            'state_changed',
+            (snapshot) => {
+              const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
+              setUploadProgress(progress);
+            },
+            (error) => {
+              console.error("Upload error:", error);
+              reject(error);
+            },
+            async () => {
+              const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
+              finalData.logoURL = downloadURL; // Update logoURL dengan URL dari storage
+              updateFavicon(downloadURL); // Update favicon
+              setLogoFile(null); // Clear file
+              setUploadProgress(0);
+              resolve();
+            }
+          );
+        });
+      } catch (error) {
+        setLoading(false);
+        setNotification({ type: 'error', message: `Gagal mengupload logo: ${error.message}` });
+        return;
+      }
+    }
+
+    // 2. Simpan data ke Firestore
+    try {
+      await setDoc(docRef, finalData, { merge: true }); // setDoc dengan merge:true akan membuat/update dokumen
+      setNotification({ type: 'success', message: 'Data sekolah berhasil disimpan.' });
+    } catch (error) {
+      console.error("Gagal menyimpan data sekolah:", error);
+      setNotification({ type: 'error', message: `Gagal menyimpan data: ${error.message}` });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loadingData) {
+    return (
+      <div className="p-6 flex justify-center items-center h-full">
+        <Loader2 className="w-12 h-12 text-blue-600 animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6">
+      <h2 className="text-2xl font-semibold text-gray-800 mb-6">Data Sekolah</h2>
+      <form onSubmit={handleSubmit} className="p-6 bg-white rounded-xl shadow-md">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Form Input */}
+          <div className="md:col-span-2 space-y-4">
+            <h3 className="text-lg font-medium text-gray-700">Identitas Sekolah</h3>
+            <Input label="Nama Sekolah" name="nama" value={formData.nama} onChange={handleChange} />
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="NPSN" name="npsn" value={formData.npsn} onChange={handleChange} />
+              <Input label="NSS" name="nss" value={formData.nss} onChange={handleChange} />
+            </div>
+            <Input label="Alamat Jalan" name="alamat" value={formData.alamat} onChange={handleChange} />
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Desa/Kelurahan" name="desa" value={formData.desa} onChange={handleChange} />
+              <Input label="Kecamatan" name="kecamatan" value={formData.kecamatan} onChange={handleChange} />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Kabupaten/Kota" name="kabupaten" value={formData.kabupaten} onChange={handleChange} />
+              <Input label="Provinsi" name="provinsi" value={formData.provinsi} onChange={handleChange} />
+            </div>
+            
+            <h3 className="text-lg font-medium text-gray-700 mt-6">Kontak & Pimpinan</h3>
+            <div className="grid grid-cols-2 gap-4">
+               <Input label="Kode Pos" name="kodePos" value={formData.kodePos} onChange={handleChange} />
+               <Input label="Telepon" name="telepon" value={formData.telepon} onChange={handleChange} />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <Input label="Email" name="email" type="email" value={formData.email} onChange={handleChange} />
+              <Input label="Website" name="website" value={formData.website} onChange={handleChange} />
+            </div>
+             <div className="grid grid-cols-2 gap-4">
+              <Input label="Nama Kepala Sekolah" name="kepalaSekolah" value={formData.kepalaSekolah} onChange={handleChange} />
+              <Input label="NIP Kepala Sekolah" name="nipKepsek" value={formData.nipKepsek} onChange={handleChange} />
+            </div>
+          </div>
+          
+          {/* Upload Logo */}
+          <div className="space-y-4">
+            <h3 className="text-lg font-medium text-gray-700">Logo Sekolah</h3>
+            <div className="w-full h-40 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center">
+              {formData.logoURL ? (
+                <img src={formData.logoURL} alt="Logo Sekolah" className="w-full h-full object-contain p-2" />
+              ) : (
+                <span className="text-gray-400">Preview Logo</span>
+              )}
+            </div>
+            <label className="block w-full">
+              <span className="sr-only">Pilih file</span>
+              <input 
+                type="file" 
+                accept="image/png, image/jpeg, image/jpg"
+                onChange={handleFileChange}
+                className="block w-full text-sm text-gray-500
+                  file:mr-4 file:py-2 file:px-4
+                  file:rounded-lg file:border-0
+                  file:text-sm file:font-semibold
+                  file:bg-blue-50 file:text-blue-700
+                  hover:file:bg-blue-100 transition-colors cursor-pointer"
+              />
+            </label>
+            {uploadProgress > 0 && (
+              <div className="w-full bg-gray-200 rounded-full h-2.5">
+                <div className="bg-blue-600 h-2.5 rounded-full" style={{ width: `${uploadProgress}%` }}></div>
+              </div>
+            )}
+            <p className="text-xs text-gray-500">Max. 1MB. Format: JPG, JPEG, PNG.</p>
+          </div>
+        </div>
+        
+        {/* Tombol Simpan */}
+        <div className="mt-8 pt-6 border-t flex justify-end">
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex items-center justify-center px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-blue-300 transition-colors"
+          >
+            {loading ? <LoadingSpinner /> : <Save className="w-5 h-5 mr-2" />}
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// --- Komponen CRUD Generik ---
+// Ini adalah komponen yang sangat penting untuk DRY (Don't Repeat Yourself)
+// Kita akan gunakan ini untuk Sarana, Prasarana, Pegawai, dan Siswa
+
+const Input = ({ label, name, value, onChange, type = 'text', required = false, ...props }) => (
+  <div>
+    <label htmlFor={name} className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+    <input
+      type={type}
+      name={name}
+      id={name}
+      value={value}
+      onChange={onChange}
+      required={required}
+      className="block w-full px-3 py-2 text-gray-900 placeholder-gray-500 border border-gray-300 rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+      {...props}
+    />
+  </div>
+);
+
+const Select = ({ label, name, value, onChange, children, required = false }) => (
+  <div>
+    <label htmlFor={name} className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+    <select
+      name={name}
+      id={name}
+      value={value}
+      onChange={onChange}
+      required={required}
+      className="block w-full px-3 py-2 text-gray-900 bg-white border border-gray-300 rounded-lg focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
+    >
+      <option value="">-- Pilih --</option>
+      {children}
+    </select>
+  </div>
+);
+
+const FileInput = ({ label, onChange, file, progress, previewUrl, clearFile, required=false }) => (
+  <div>
+    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+    <div className="flex items-center space-x-4">
+      <div className="w-20 h-20 rounded-lg border border-gray-300 flex items-center justify-center bg-gray-50">
+        {previewUrl ? (
+          <img src={previewUrl} alt="Preview" className="w-full h-full object-cover rounded-lg" />
+        ) : (
+          <Upload className="w-8 h-8 text-gray-400" />
+        )}
+      </div>
+      <div className="flex-1">
+        <label className="block w-full">
+          <span className="sr-only">Pilih file</span>
+          <input 
+            type="file" 
+            accept="image/png, image/jpeg, image/jpg"
+            onChange={onChange}
+            required={!previewUrl && required} // Wajib jika belum ada gambar (mode tambah)
+            className="block w-full text-sm text-gray-500
+              file:mr-4 file:py-2 file:px-4
+              file:rounded-lg file:border-0
+              file:text-sm file:font-semibold
+              file:bg-blue-50 file:text-blue-700
+              hover:file:bg-blue-100 transition-colors cursor-pointer"
+          />
+        </label>
+        <p className="text-xs text-gray-500 mt-1">Max. 1MB. (JPG, JPEG, PNG)</p>
+        {file && (
+          <button type="button" onClick={clearFile} className="text-xs text-red-500 hover:underline mt-1">
+            Batal
+          </button>
+        )}
+      </div>
+    </div>
+    {progress > 0 && (
+      <div className="w-full bg-gray-200 rounded-full h-1.5 mt-2">
+        <div className="bg-blue-600 h-1.5 rounded-full" style={{ width: `${progress}%` }}></div>
+      </div>
+    )}
+  </div>
+);
+
+// Komponen Halaman CRUD (Template)
+function CrudPage({ 
+  title, 
+  collectionName, 
+  appId, 
+  db, 
+  storage,
+  setNotification,
+  formFields, // Fungsi yang me-render field form
+  columns, // Kolom untuk tabel
+  initialFormData,
+  baseQuery = null, // Filter dasar (misal: status siswa, jenis pegawai)
+  printOptions = [] // Opsi untuk tombol cetak
+}) {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [currentItem, setCurrentItem] = useState(null); // null = mode tambah
+  const [formData, setFormData] = useState(initialFormData);
+  const [file, setFile] = useState(null);
+  const [filePreview, setFilePreview] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [formLoading, setFormLoading] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState(null);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  
+  const collectionPath = `/artifacts/${appId}/public/data/${collectionName}`;
+
+  // 1. Ambil Data (Real-time)
+  useEffect(() => {
+    setLoading(true);
+    let q = query(collection(db, collectionPath));
+    if (baseQuery) {
+      q = query(q, where(baseQuery.field, baseQuery.op, baseQuery.value));
+    }
+
+    const unsub = onSnapshot(q, (snapshot) => {
+      const list = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setData(list);
+      setLoading(false);
+    }, (error) => {
+      console.error(`Gagal mengambil data ${collectionName}:`, error);
+      setNotification({ type: 'error', message: `Gagal memuat data ${title}.` });
+      setLoading(false);
+    });
+
+    return () => unsub();
+  }, [collectionPath, baseQuery, db, setNotification, title, collectionName]);
+
+  // 2. Filter Data (Search)
+  const filteredData = useMemo(() => {
+    if (!searchTerm) return data;
+    return data.filter(item => 
+      columns.some(col => 
+        item[col.accessor] && 
+        item[col.accessor].toString().toLowerCase().includes(searchTerm.toLowerCase())
+      )
+    );
+  }, [data, searchTerm, columns]);
+
+  // 3. Handle Buka/Tutup Modal
+  const handleOpenFile = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 1024 * 1024) {
+        setNotification({ type: 'error', message: 'Ukuran file tidak boleh lebih dari 1 MB.' });
+        return;
+      }
+      if (!['image/jpeg', 'image/png', 'image/jpg'].includes(file.type)) {
+        setNotification({ type: 'error', message: 'Format file harus JPG, JPEG, atau PNG.' });
+        return;
+      }
+      setFile(file);
+      setFilePreview(URL.createObjectURL(file));
+    }
+  };
+
+  const clearFile = () => {
+    setFile(null);
+    setFilePreview(currentItem ? currentItem.fotoURL : ''); // Kembali ke foto lama jika edit
+  };
+
+  const openModal = (item = null) => {
+    if (item) {
+      setCurrentItem(item);
+      setFormData(item);
+      setFilePreview(item.fotoURL || '');
+    } else {
+      setCurrentItem(null);
+      setFormData(initialFormData);
+      setFilePreview('');
+    }
+    setFile(null);
+    setUploadProgress(0);
+    setIsModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsModalOpen(false);
+    setItemToDelete(null);
+    setIsDeleting(false);
+  };
+
+  // 4. Handle Form
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  // 5. Handle Submit (Simpan/Update)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFormLoading(true);
+
+    let finalData = { ...formData };
+    
+    // Tambahkan filter dasar jika ada (misal status, jenis)
+    if (baseQuery) {
+      finalData[baseQuery.field] = baseQuery.value;
+    }
+    
+    // A. Handle Upload File
+    if (file) {
+      const storagePath = `artifacts/${appId}/uploads/${collectionName}/${file.name}_${Date.now()}`;
+      const storageRef = ref(storage, storagePath);
+      const uploadTask = uploadBytesResumable(storageRef, file);
+
+      try {
+        const downloadURL = await new Promise((resolve, reject) => {
+          uploadTask.on(
+            'state_changed',
+            (snapshot) => setUploadProgress((snapshot.bytesTransferred / snapshot.totalBytes) * 100),
+            (error) => reject(error),
+            async () => resolve(await getDownloadURL(uploadTask.snapshot.ref))
+          );
+        });
+        finalData.fotoURL = downloadURL;
+        
+        // Hapus foto lama jika ini adalah edit dan foto lama ada
+        if (currentItem && currentItem.fotoURL) {
+          try {
+            const oldRef = ref(storage, currentItem.fotoURL);
+            await deleteObject(oldRef);
+          } catch (delError) {
+            console.warn("Gagal hapus file lama (mungkin tidak ada):", delError);
+          }
+        }
+      } catch (error) {
+        setFormLoading(false);
+        setNotification({ type: 'error', message: `Gagal mengupload file: ${error.message}` });
+        return;
+      }
+    }
+
+    // B. Simpan ke Firestore
+    try {
+      if (currentItem) {
+        // Update
+        const docRef = doc(db, collectionPath, currentItem.id);
+        await updateDoc(docRef, finalData);
+        setNotification({ type: 'success', message: 'Data berhasil diperbarui.' });
+      } else {
+        // Tambah
+        await addDoc(collection(db, collectionPath), finalData);
+        setNotification({ type: 'success', message: 'Data berhasil ditambahkan.' });
+      }
+      closeModal();
+    } catch (error) {
+      console.error("Gagal menyimpan data:", error);
+      setNotification({ type: 'error', message: `Gagal menyimpan data: ${error.message}` });
+    } finally {
+      setFormLoading(false);
+    }
+  };
+
+  // 6. Handle Hapus
+  const confirmDelete = (item) => {
+    setItemToDelete(item);
+    setIsDeleting(true);
+  };
+
+  const handleDelete = async () => {
+    if (!itemToDelete) return;
+    setFormLoading(true);
+
+    try {
+      // Hapus dokumen Firestore
+      await deleteDoc(doc(db, collectionPath, itemToDelete.id));
+
+      // Hapus file di Storage
+      if (itemToDelete.fotoURL) {
+        try {
+          const fileRef = ref(storage, itemToDelete.fotoURL);
+          await deleteObject(fileRef);
+        } catch (delError) {
+           console.warn("Gagal hapus file (mungkin tidak ada):", delError);
+        }
+      }
+
+      setNotification({ type: 'success', message: 'Data berhasil dihapus.' });
+      closeModal();
+    } catch (error) {
+      console.error("Gagal menghapus data:", error);
+      setNotification({ type: 'error', message: `Gagal menghapus data: ${error.message}` });
+    } finally {
+      setFormLoading(false);
+    }
+  };
+
+  // 7. Handle Cetak
+  const handlePrint = (printType) => {
+    setIsPrinting(true);
+    
+    // Buat konten cetak
+    const printWindow = window.open('', '', 'height=600,width=800');
+    printWindow.document.write('<html><head><title>Cetak Data</title>');
+    // Tambahkan style minimalis untuk cetak
+    printWindow.document.write(`
+      <style>
+        body { font-family: Arial, sans-serif; font-size: 12px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #000; padding: 8px; text-align: left; }
+        th { background-color: #f0f0f0; }
+        h1 { text-align: center; }
+        @media print {
+          .no-print { display: none; }
+        }
+      </style>
+    `);
+    printWindow.document.write('</head><body>');
+    printWindow.document.write(`<h1>${printType.label} - ${title}</h1>`);
+    
+    // Logika berdasarkan jenis cetak
+    if (printType.type === 'rekap') {
+      printWindow.document.write('<table><thead><tr>');
+      columns.forEach(col => {
+        printWindow.document.write(`<th>${col.header}</th>`);
+      });
+      printWindow.document.write('</tr></thead><tbody>');
+      filteredData.forEach(item => {
+        printWindow.document.write('<tr>');
+        columns.forEach(col => {
+          printWindow.document.write(`<td>${item[col.accessor] || ''}</td>`);
+        });
+        printWindow.document.write('</tr>');
+      });
+      printWindow.document.write('</tbody></table>');
+    } 
+    else if (printType.type === 'absensi') {
+       printWindow.document.write('<table><thead><tr>');
+       printWindow.document.write('<th>No</th>');
+       printWindow.document.write(`<th>${columns.find(c => c.accessor === 'nama').header || 'Nama'}</th>`); // Asumsi ada kolom 'nama'
+       printWindow.document.write(`<th>${columns.find(c => c.accessor === 'nip' || c.accessor === 'nisn').header || 'NIP/NISN'}</th>`);
+       printWindow.document.write('<th>Tanda Tangan</th>');
+       printWindow.document.write('</tr></thead><tbody>');
+       filteredData.forEach((item, index) => {
+         printWindow.document.write('<tr>');
+         printWindow.document.write(`<td>${index + 1}</td>`);
+         printWindow.document.write(`<td>${item.nama || ''}</td>`);
+         printWindow.document.write(`<td>${item.nip || item.nisn || ''}</td>`);
+         printWindow.document.write('<td style="height: 40px;"></td>'); // Spasi untuk ttd
+         printWindow.document.write('</tr>');
+       });
+       printWindow.document.write('</tbody></table>');
+    }
+    else if (printType.type === 'biodata') {
+      // Cetak biodata untuk *semua* item yang difilter
+      filteredData.forEach((item, index) => {
+        printWindow.document.write('<div style="page-break-after: always; padding: 20px; border: 1px solid #ccc; margin-bottom: 20px;">');
+        printWindow.document.write(`<h3>Biodata ${index + 1}</h3>`);
+         if (item.fotoURL) {
+            printWindow.document.write(`<img src="${item.fotoURL}" alt="Foto" style="width: 100px; height: auto; float: right; margin-left: 20px;">`);
+         }
+        printWindow.document.write('<table><tbody>');
+        columns.forEach(col => {
+          printWindow.document.write(`<tr><td style="width: 30%; font-weight: bold;">${col.header}</td><td>: ${item[col.accessor] || ''}</td></tr>`);
+        });
+        printWindow.document.write('</tbody></table>');
+        printWindow.document.write('</div>');
+      });
+    }
+
+    printWindow.document.write('</body></html>');
+    printWindow.document.close();
+    printWindow.focus();
+    
+    // Beri sedikit waktu untuk render sebelum print
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+      setIsPrinting(false);
+    }, 500);
+  };
+  
+  // Render Halaman
+  return (
+    <div className="p-6">
+      {/* Header Halaman */}
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-2xl font-semibold text-gray-800">{title}</h2>
+        <div className="flex space-x-3">
+          {/* Tombol Cetak (jika ada opsi) */}
+          {printOptions.length > 0 && (
+            <div className="relative">
+              <button 
+                onClick={() => document.getElementById(`print-menu-${collectionName}`).classList.toggle('hidden')}
+                disabled={isPrinting}
+                className="flex items-center px-4 py-2 bg-gray-600 text-white font-medium rounded-lg shadow-md hover:bg-gray-700 disabled:bg-gray-300 transition-colors"
+              >
+                {isPrinting ? <LoadingSpinner /> : <Printer className="w-5 h-5 mr-2" />}
+                Cetak
+                <ChevronDown className="w-4 h-4 ml-1" />
+              </button>
+              {/* Dropdown Cetak */}
+              <div id={`print-menu-${collectionName}`} className="hidden absolute right-0 mt-2 w-56 bg-white rounded-md shadow-lg z-10 border">
+                {printOptions.map(opt => (
+                  <button
+                    key={opt.type}
+                    onClick={() => handlePrint(opt)}
+                    className="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {/* Tombol Tambah */}
+          <button
+            onClick={() => openModal()}
+            className="flex items-center px-4 py-2 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors"
+          >
+            <Plus className="w-5 h-5 mr-2" />
+            Tambah Data
+          </button>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <div className="mb-4">
+        <Input 
+          label=""
+          name="search"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          placeholder="Cari data..."
+        />
+      </div>
+
+      {/* Tabel Data */}
+      <div className="bg-white rounded-xl shadow-md overflow-x-auto">
+        {loading ? (
+          <div className="p-10 text-center text-gray-500">
+            <Loader2 className="w-8 h-8 mx-auto animate-spin mb-2" />
+            Memuat data...
+          </div>
+        ) : filteredData.length === 0 ? (
+          <div className="p-10 text-center text-gray-500">
+            Data tidak ditemukan.
+          </div>
+        ) : (
+          <table className="w-full min-w-max">
+            <thead className="bg-gray-50">
+              <tr>
+                {columns.map((col) => (
+                  <th key={col.accessor} className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    {col.header}
+                  </th>
+                ))}
+                <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Aksi
+                </th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {filteredData.map((item) => (
+                <tr key={item.id}>
+                  {columns.map((col) => (
+                    <td key={col.accessor} className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                      {col.accessor === 'fotoURL' ? (
+                        <img src={item.fotoURL || 'https://placehold.co/40x40/e0e0e0/757575?text=?'} alt="Foto" className="w-10 h-10 rounded-full object-cover" />
+                      ) : (
+                        item[col.accessor] || '-'
+                      )}
+                    </td>
+                  ))}
+                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
+                    <button onClick={() => openModal(item)} className="p-1 text-blue-600 hover:text-blue-800 rounded-full hover:bg-blue-100 transition-colors">
+                      <Edit className="w-5 h-5" />
+                    </button>
+                    <button onClick={() => confirmDelete(item)} className="p-1 text-red-600 hover:text-red-800 rounded-full hover:bg-red-100 transition-colors">
+                      <Trash className="w-5 h-5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Modal Form (Tambah/Edit) */}
+      <Modal 
+        isOpen={isModalOpen} 
+        onClose={closeModal} 
+        title={currentItem ? `Edit ${title}` : `Tambah ${title}`}
+      >
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {formFields({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress, db, appId })}
+          
+          <div className="pt-6 flex justify-end space-x-3">
+            <button
+              type="button"
+              onClick={closeModal}
+              className="px-4 py-2 bg-gray-200 text-gray-700 font-medium rounded-lg hover:bg-gray-300 transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={formLoading}
+              className="flex items-center justify-center px-4 py-2 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 disabled:bg-blue-300 transition-colors"
+            >
+              {formLoading ? <LoadingSpinner /> : <Save className="w-5 h-5 mr-2" />}
+              {currentItem ? 'Simpan Perubahan' : 'Simpan'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Konfirmasi Hapus */}
+      <Modal isOpen={isDeleting} onClose={closeModal} title="Konfirmasi Hapus">
+        <p className="text-gray-600">
+          Apakah Anda yakin ingin menghapus data <strong>{itemToDelete?.nama || 'ini'}</strong>? Data yang sudah dihapus tidak dapat dikembalikan.
+        </p>
+        <div className="pt-6 flex justify-end space-x-3">
+          <button
+            type="button"
+            onClick={closeModal}
+            className="px-4 py-2 bg-gray-200 text-gray-700 font-medium rounded-lg hover:bg-gray-300 transition-colors"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={formLoading}
+            className="flex items-center justify-center px-4 py-2 bg-red-600 text-white font-medium rounded-lg shadow-md hover:bg-red-700 disabled:bg-red-300 transition-colors"
+          >
+            {formLoading ? <LoadingSpinner /> : <Trash className="w-5 h-5 mr-2" />}
+            Ya, Hapus
+          </button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+// --- Halaman Spesifik (Wrapper untuk CrudPage) ---
+
+// Halaman Sarana
+function Sarana(props) {
+  return <CrudPage
+    {...props}
+    title="Data Sarana"
+    collectionName="sarana"
+    initialFormData={{ nama: '', kode: '', jumlah: 0, kondisi: 'Baik', fotoURL: '' }}
+    columns={[
+      { header: 'Foto', accessor: 'fotoURL' },
+      { header: 'Nama Sarana', accessor: 'nama' },
+      { header: 'Kode', accessor: 'kode' },
+      { header: 'Jumlah', accessor: 'jumlah' },
+      { header: 'Kondisi', accessor: 'kondisi' },
+    ]}
+    printOptions={[
+      { type: 'rekap', label: 'Cetak Rekapan Data Sarana' }
+    ]}
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="Nama Sarana" name="nama" value={formData.nama} onChange={handleChange} required />
+        <Input label="Kode Sarana" name="kode" value={formData.kode} onChange={handleChange} />
+        <Input label="Jumlah" name="jumlah" type="number" value={formData.jumlah} onChange={handleChange} required />
+        <Select label="Kondisi" name="kondisi" value={formData.kondisi} onChange={handleChange} required>
+          {OPSI_KONDISI.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+        </Select>
+        <FileInput 
+          label="Foto Sarana" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Prasarana
+function Prasarana(props) {
+  return <CrudPage
+    {...props}
+    title="Data Prasarana"
+    collectionName="prasarana"
+    initialFormData={{ nama: '', kode: '', luas: '', kondisi: 'Baik', fotoURL: '' }}
+    columns={[
+      { header: 'Foto', accessor: 'fotoURL' },
+      { header: 'Nama Prasarana', accessor: 'nama' },
+      { header: 'Kode', accessor: 'kode' },
+      { header: 'Luas (m²)', accessor: 'luas' },
+      { header: 'Kondisi', accessor: 'kondisi' },
+    ]}
+    printOptions={[
+      { type: 'rekap', label: 'Cetak Rekapan Data Prasarana' }
+    ]}
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="Nama Prasarana" name="nama" value={formData.nama} onChange={handleChange} required />
+        <Input label="Kode Prasarana" name="kode" value={formData.kode} onChange={handleChange} />
+        <Input label="Luas (m²)" name="luas" value={formData.luas} onChange={handleChange} />
+        <Select label="Kondisi" name="kondisi" value={formData.kondisi} onChange={handleChange} required>
+          {OPSI_KONDISI.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+        </Select>
+        <FileInput 
+          label="Foto Prasarana" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Pegawai (PTK & Tendik)
+function PegawaiPage({ jenis, ...props }) {
+  const title = jenis === 'PTK' ? 'Data PTK' : 'Data Tendik';
+  return <CrudPage
+    {...props}
+    title={title}
+    collectionName="pegawai"
+    baseQuery={{ field: 'jenis', op: '==', value: jenis }}
+    initialFormData={{ nama: '', nip: '', nuptk: '', jenis: jenis, jenisKelamin: '', agama: '', tempatLahir: '', tglLahir: '', fotoURL: '' }}
+    columns={[
+      { header: 'Foto', accessor: 'fotoURL' },
+      { header: 'Nama', accessor: 'nama' },
+      { header: 'NIP', accessor: 'nip' },
+      { header: 'NUPTK', accessor: 'nuptk' },
+      { header: 'Jenis Kelamin', accessor: 'jenisKelamin' },
+      { header: 'Agama', accessor: 'agama' },
+    ]}
+    printOptions={[
+      { type: 'biodata', label: `Cetak Biodata ${jenis}` },
+      { type: 'absensi', label: `Cetak Absensi ${jenis}` },
+      { type: 'rekap', label: `Cetak Rekap Data ${jenis}` },
+    ]}
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="Nama Lengkap" name="nama" value={formData.nama} onChange={handleChange} required />
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="NIP" name="nip" value={formData.nip} onChange={handleChange} />
+          <Input label="NUPTK" name="nuptk" value={formData.nuptk} onChange={handleChange} />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+           <Select label="Jenis Kelamin" name="jenisKelamin" value={formData.jenisKelamin} onChange={handleChange} required>
+            {OPSI_JK.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </Select>
+          <Select label="Agama" name="agama" value={formData.agama} onChange={handleChange} required>
+            {OPSI_AGAMA.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </Select>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Tempat Lahir" name="tempatLahir" value={formData.tempatLahir} onChange={handleChange} />
+          <Input label="Tanggal Lahir" name="tglLahir" type="date" value={formData.tglLahir} onChange={handleChange} />
+        </div>
+        <FileInput 
+          label="Foto Pegawai" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+          required={true}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Siswa (Aktif, Keluar, Tamat)
+function SiswaPage({ status, ...props }) {
+  let title;
+  if (status === 'Aktif') title = 'Data Siswa Aktif';
+  else if (status === 'Keluar') title = 'Data Siswa Keluar';
+  else title = 'Data Siswa Tamat';
+  
+  return <CrudPage
+    {...props}
+    title={title}
+    collectionName="siswa"
+    baseQuery={{ field: 'status', op: '==', value: status }}
+    initialFormData={{ 
+      nama: '', nis: '', nisn: '', status: status, 
+      jenisKelamin: '', agama: '', tempatLahir: '', tglLahir: '', 
+      namaAyah: '', namaIbu: '', alamat: '', fotoURL: '' 
+    }}
+    columns={[
+      { header: 'Foto', accessor: 'fotoURL' },
+      { header: 'Nama', accessor: 'nama' },
+      { header: 'NIS', accessor: 'nis' },
+      { header: 'NISN', accessor: 'nisn' },
+      { header: 'Jenis Kelamin', accessor: 'jenisKelamin' },
+      { header: 'Agama', accessor: 'agama' },
+      { header: 'Status', accessor: 'status' },
+    ]}
+    printOptions={[
+      { type: 'biodata', label: 'Cetak Biodata Siswa' },
+      { type: 'absensi', label: 'Cetak Absensi Siswa' },
+      { type: 'rekap', label: 'Cetak Rekap Data Siswa' },
+    ]}
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="Nama Lengkap" name="nama" value={formData.nama} onChange={handleChange} required />
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="NIS" name="nis" value={formData.nis} onChange={handleChange} />
+          <Input label="NISN" name="nisn" value={formData.nisn} onChange={handleChange} required />
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+           <Select label="Jenis Kelamin" name="jenisKelamin" value={formData.jenisKelamin} onChange={handleChange} required>
+            {OPSI_JK.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </Select>
+          <Select label="Agama" name="agama" value={formData.agama} onChange={handleChange} required>
+            {OPSI_AGAMA.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+          </Select>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Input label="Tempat Lahir" name="tempatLahir" value={formData.tempatLahir} onChange={handleChange} />
+          <Input label="Tanggal Lahir" name="tglLahir" type="date" value={formData.tglLahir} onChange={handleChange} />
+        </div>
+         <div className="grid grid-cols-2 gap-4">
+          <Input label="Nama Ayah" name="namaAyah" value={formData.namaAyah} onChange={handleChange} />
+          <Input label="Nama Ibu" name="namaIbu" value={formData.namaIbu} onChange={handleChange} />
+        </div>
+        <Input label="Alamat" name="alamat" value={formData.alamat} onChange={handleChange} />
+        {/* Siswa Keluar/Tamat mungkin perlu field tambahan, tapi kita sederhanakan dulu */}
+        <FileInput 
+          label="Foto Siswa" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+          required={true}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Surat Masuk
+function SuratMasuk(props) {
+  return <CrudPage
+    {...props}
+    title="Surat Masuk"
+    collectionName="suratMasuk"
+    initialFormData={{ noSurat: '', tglSurat: '', tglTerima: '', pengirim: '', perihal: '', fotoURL: '' }}
+    columns={[
+      { header: 'No. Surat', accessor: 'noSurat' },
+      { header: 'Perihal', accessor: 'perihal' },
+      { header: 'Pengirim', accessor: 'pengirim' },
+      { header: 'Tgl. Surat', accessor: 'tglSurat' },
+      { header: 'Tgl. Terima', accessor: 'tglTerima' },
+      { header: 'File', accessor: 'fotoURL' },
+    ]}
+    printOptions={[]} // Tidak ada opsi cetak spesifik
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="No. Surat" name="noSurat" value={formData.noSurat} onChange={handleChange} required />
+        <Input label="Perihal" name="perihal" value={formData.perihal} onChange={handleChange} required />
+        <Input label="Pengirim" name="pengirim" value={formData.pengirim} onChange={handleChange} required />
+         <div className="grid grid-cols-2 gap-4">
+          <Input label="Tanggal Surat" name="tglSurat" type="date" value={formData.tglSurat} onChange={handleChange} required />
+          <Input label="Tanggal Terima" name="tglTerima" type="date" value={formData.tglTerima} onChange={handleChange} required />
+        </div>
+        <FileInput 
+          label="Upload Scan Surat" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Surat Keluar
+function SuratKeluar(props) {
+  const { db, appId } = props;
+  const [dataTerkait, setDataTerkait] = useState([]);
+  const [jenisSurat, setJenisSurat] = useState('');
+
+  // Ambil data (siswa, pegawai, sarpras) untuk dropdown
+  useEffect(() => {
+    if (!jenisSurat) {
+      setDataTerkait([]);
+      return;
+    }
+    
+    let collectionName = '';
+    if (jenisSurat === 'siswa') collectionName = 'siswa';
+    else if (jenisSurat === 'pegawai') collectionName = 'pegawai';
+    else if (jenisSurat === 'sarpras') collectionName = 'sarana'; // atau gabung sarana/prasarana
+    else return;
+
+    const q = query(collection(db, `/artifacts/${appId}/public/data/${collectionName}`));
+    const unsub = onSnapshot(q, (snapshot) => {
+      setDataTerkait(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return () => unsub();
+  }, [jenisSurat, db, appId]);
+
+  return <CrudPage
+    {...props}
+    title="Surat Keluar"
+    collectionName="suratKeluar"
+    initialFormData={{ noSurat: '', tglSurat: '', tujuan: '', perihal: '', jenisTerkait: '', idTerkait: '', namaTerkait: '', fotoURL: '' }}
+    columns={[
+      { header: 'No. Surat', accessor: 'noSurat' },
+      { header: 'Perihal', accessor: 'perihal' },
+      { header: 'Tujuan', accessor: 'tujuan' },
+      { header: 'Tgl. Surat', accessor: 'tglSurat' },
+      { header: 'Terkait', accessor: 'namaTerkait' },
+    ]}
+    printOptions={[
+      { type: 'rekap', label: 'Cetak Rekap Surat Keluar' }
+    ]}
+    formFields={({ formData, handleChange, file, handleOpenFile, filePreview, clearFile, uploadProgress }) => (
+      <>
+        <Input label="No. Surat" name="noSurat" value={formData.noSurat} onChange={handleChange} required />
+        <Input label="Tujuan Surat" name="tujuan" value={formData.tujuan} onChange={handleChange} required />
+        <Input label="Perihal" name="perihal" value={formData.perihal} onChange={handleChange} required />
+        <Input label="Tanggal Surat" name="tglSurat" type="date" value={formData.tglSurat} onChange={handleChange} required />
+        
+        <Select 
+          label="Jenis Surat Terkait" 
+          name="jenisTerkait" 
+          value={formData.jenisTerkait} 
+          onChange={(e) => {
+            handleChange(e);
+            setJenisSurat(e.target.value); // Update state untuk load data
+            handleChange({ target: { name: 'idTerkait', value: '' } }); // Reset pilihan
+            handleChange({ target: { name: 'namaTerkait', value: '' } });
+          }}
+        >
+          <option value="siswa">Data Siswa</option>
+          <option value="pegawai">Data Pegawai</option>
+          <option value="sarpras">Data Sarpras</option>
+          <option value="lainnya">Lainnya</option>
+        </Select>
+
+        {/* Dropdown dinamis berdasarkan data terkait */}
+        {dataTerkait.length > 0 && (
+          <Select 
+            label={`Pilih ${formData.jenisTerkait}`} 
+            name="idTerkait" 
+            value={formData.idTerkait} 
+            onChange={(e) => {
+              const selectedId = e.target.value;
+              const selectedItem = dataTerkait.find(item => item.id === selectedId);
+              handleChange(e); // Simpan ID
+              handleChange({ target: { name: 'namaTerkait', value: selectedItem ? selectedItem.nama : '' } }); // Simpan Nama
+            }} 
+            required
+          >
+            {dataTerkait.map(item => (
+              <option key={item.id} value={item.id}>{item.nama} ({item.nip || item.nisn || item.kode || '...'})</option>
+            ))}
+          </Select>
+        )}
+        
+        <FileInput 
+          label="Upload Scan Surat Keluar" 
+          onChange={handleOpenFile} 
+          file={file} 
+          progress={uploadProgress} 
+          previewUrl={filePreview}
+          clearFile={clearFile}
+        />
+      </>
+    )}
+  />;
+}
+
+// Halaman Pengaturan - Ubah Password
+function UbahPassword({ setNotification }) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (newPassword !== confirmPassword) {
+      setError('Password baru dan konfirmasi password tidak cocok.');
+      return;
+    }
+    
+    if (newPassword.length < 6) {
+      setError('Password baru minimal harus 6 karakter.');
+      return;
+    }
+
+    setLoading(true);
+    
+    try {
+      const user = auth.currentUser;
+      if (!user) {
+        throw new Error("Pengguna tidak ditemukan.");
+      }
+      
+      // Re-autentikasi diperlukan untuk mengubah password
+      // Ini adalah langkah keamanan Firebase yang sulit disimulasikan tanpa email provider
+      // Kita akan coba langsung update, tapi ini mungkin gagal jika login sudah lama
+      
+      // Untuk production-ready, Anda perlu modal untuk re-autentikasi (meminta pass lama)
+      // Di sini kita coba langsung
+      
+      await updatePassword(user, newPassword);
+      
+      setNotification({ type: 'success', message: 'Password berhasil diubah.' });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      
+    } catch (error) {
+      console.error("Gagal ubah password:", error.code, error.message);
+      if (error.code === 'auth/requires-recent-login') {
+        setError('Sesi Anda sudah terlalu lama. Silakan logout dan login kembali untuk mengubah password.');
+      } else {
+        setError(`Gagal mengubah password: ${error.message}`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="p-6">
+      <h2 className="text-2xl font-semibold text-gray-800 mb-6">Ubah Password</h2>
+      <div className="max-w-md p-6 bg-white rounded-xl shadow-md">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error && <div className="p-3 text-sm text-red-700 bg-red-100 border border-red-300 rounded-lg">{error}</div>}
+          
+          <Input 
+            label="Password Baru" 
+            name="newPassword" 
+            type="password" 
+            value={newPassword} 
+            onChange={(e) => setNewPassword(e.target.value)} 
+            required 
+          />
+          <Input 
+            label="Konfirmasi Password Baru" 
+            name="confirmPassword" 
+            type="password" 
+            value={confirmPassword} 
+            onChange={(e) => setConfirmPassword(e.target.value)} 
+            required 
+          />
+          
+          <div className="pt-4 flex justify-end">
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex items-center justify-center px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-blue-300 transition-colors"
+            >
+              {loading ? <LoadingSpinner /> : <Save className="w-5 h-5 mr-2" />}
+              Simpan Password
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// Halaman Pengaturan - Tambah Pengguna
+function TambahPengguna({ setNotification }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    
+    if (password.length < 6) {
+      setError('Password minimal harus 6 karakter.');
+      return;
+    }
+
+    setLoading(true);
+    
+    try {
+      // NOTE: Firebase Auth tidak mengizinkan pembuatan user dari sisi client
+      // KECUALI jika project Anda mengizinkannya (biasanya tidak aman).
+      // Cara yang BENAR adalah menggunakan Firebase Functions (backend) untuk
+      // membuat user baru secara aman.
+      
+      // Untuk demo ini, kita asumsikan pengaturan Firebase Anda MENGIZINKAN
+      // pembuatan user dari client (bukan best practice).
+      
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      
+      setNotification({ type: 'success', message: `Pengguna baru ${userCredential.user.email} berhasil dibuat.` });
+      setEmail('');
+      setPassword('');
+      
+    } catch (error) {
+      console.error("Gagal tambah pengguna:", error.code, error.message);
+      if (error.code === 'auth/email-already-in-use') {
+        setError('Email ini sudah terdaftar.');
+      } else if (error.code === 'auth/weak-password') {
+         setError('Password terlalu lemah. Gunakan minimal 6 karakter.');
+      } else {
+        setError(`Gagal menambah pengguna: ${error.message}. (Note: Pastikan project Firebase Anda mengizinkan pendaftaran pengguna baru dari client)`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+  
+  return (
+    <div className="p-6">
+      <h2 className="text-2xl font-semibold text-gray-800 mb-6">Tambah Pengguna (Admin)</h2>
+      <div className="max-w-md p-6 bg-white rounded-xl shadow-md">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error && <div className="p-3 text-sm text-red-700 bg-red-100 border border-red-300 rounded-lg">{error}</div>}
+          
+          <Input 
+            label="Email Pengguna Baru" 
+            name="email" 
+            type="email" 
+            value={email} 
+            onChange={(e) => setEmail(e.target.value)} 
+            required 
+          />
+          <Input 
+            label="Password Pengguna Baru" 
+            name="password" 
+            type="password" 
+            value={password} 
+            onChange={(e) => setPassword(e.target.value)} 
+            required 
+          />
+          <p className="text-xs text-gray-500">Password minimal 6 karakter.</p>
+          
+          <div className="pt-4 flex justify-end">
+            <button
+              type="submit"
+              disabled={loading}
+              className="flex items-center justify-center px-6 py-2.5 bg-blue-600 text-white font-medium rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-blue-300 transition-colors"
+            >
+              {loading ? <LoadingSpinner /> : <UserPlus className="w-5 h-5 mr-2" />}
+              Tambah Pengguna
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+
+// --- Komponen Utama Aplikasi (APP) ---
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [isAuthReady, setIsAuthReady] = useState(false);
+  const [userId, setUserId] = useState(null);
+  const [currentPage, setCurrentPage] = useState('dashboard');
+  const [notification, setNotification] = useState(null); // { type, message }
+
+  // 1. Cek Status Autentikasi
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        console.log("User terautentikasi:", user.uid);
+        setUser(user);
+        setUserId(user.uid);
+      } else {
+        console.log("User tidak terautentikasi.");
+        setUser(null);
+        setUserId(null);
+        // Coba login anonim jika token tidak ada
+        /*
+        if (typeof __initial_auth_token === 'undefined' || !__initial_auth_token) {
+          try {
+            console.log("Mencoba login anonim...");
+            const anonUser = await signInAnonymously(auth);
+            setUser(anonUser.user);
+            setUserId(anonUser.user.uid);
+            console.log("Login anonim berhasil:", anonUser.user.uid);
+          } catch (e) {
+            console.error("Gagal login anonim:", e);
+          }
+        }
+        */
+      }
+      setIsAuthReady(true);
+    });
+    return () => unsub();
+  }, []);
+
+  // 2. Handle Logout
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+      // State akan di-handle oleh onAuthStateChanged
+    } catch (error) {
+      console.error("Gagal logout:", error);
+      setNotification({ type: 'error', message: 'Gagal logout.' });
+    }
+  };
+
+  // 3. Render Halaman
+  const renderPage = () => {
+    const props = { db, appId, storage, setNotification, userId, user };
+    
+    switch (currentPage) {
+      case 'dashboard':
+        return <Dashboard {...props} />;
+      case 'data-sekolah':
+        return <DataSekolah {...props} />;
+      case 'sarana':
+        return <Sarana {...props} />;
+      case 'prasarana':
+        return <Prasarana {...props} />;
+      case 'ptk':
+        return <PegawaiPage jenis="PTK" {...props} />;
+      case 'tendik':
+        return <PegawaiPage jenis="Tendik" {...props} />;
+      case 'siswa':
+        return <SiswaPage status="Aktif" {...props} />;
+      case 'siswa-keluar':
+        return <SiswaPage status="Keluar" {...props} />;
+      case 'siswa-tamat':
+        return <SiswaPage status="Tamat" {...props} />;
+      case 'surat-masuk':
+        return <SuratMasuk {...props} />;
+      case 'surat-keluar':
+        return <SuratKeluar {...props} />;
+      case 'ubah-password':
+        return <UbahPassword {...props} />;
+      case 'tambah-pengguna':
+        return <TambahPengguna {...props} />;
+      default:
+        return <Dashboard {...props} />;
+    }
+  };
+  
+  // 4. Tampilan Loading Awal
+  if (!isAuthReady) {
+    return <LoadingSpinner fullScreen={true} />;
+  }
+
+  // 5. Tampilan Utama
+  return (
+    <div className="flex h-screen bg-gray-50 font-inter">
+      {/* Notifikasi Global */}
+      {notification && (
+        <Notification
+          message={notification.message}
+          type={notification.type}
+          onClose={() => setNotification(null)}
+        />
+      )}
+      
+      {/* Jika tidak ada user (setelah auth ready), tampilkan Login */}
+      {/* Kita ubah logikanya: Jika ada __initial_auth_token, kita asumsikan user *selalu* ada */}
+      {/* Jika tidak, kita gunakan login manual */}
+      
+      {!user && isAuthReady ? (
+        <Login onLoginSuccess={(loggedInUser) => {
+          // onAuthStateChanged akan menangani ini, tapi kita set state
+          // untuk update UI instan
+          setUser(loggedInUser);
+          setUserId(loggedInUser.uid);
+          // setIsAuthReady(true); // isAuthReady sudah true
+        }} />
+      ) : user ? (
+        <>
+          {/* Sidebar */}
+          <Sidebar
+            currentPage={currentPage}
+            onPageChange={setCurrentPage}
+            onLogout={handleLogout}
+          />
+          
+          {/* Konten Utama */}
+          <div className="flex-1 flex flex-col overflow-hidden">
+            {/* Header */}
+            <Header user={user} />
+            
+            {/* Area Konten */}
+            <main className="flex-1 overflow-x-hidden overflow-y-auto bg-gray-100">
+              {renderPage()}
+            </main>
+          </div>
+        </>
+      ) : (
+         // Ini adalah case !isAuthReady, tampilkan loading
+         <LoadingSpinner fullScreen={true} />
+      )}
+
+      {/* CSS untuk Animasi (opsional tapi bagus) */}
+      <style>{`
+        @keyframes fade-in {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        .animate-fade-in { animation: fade-in 0.3s ease-out; }
+        
+        @keyframes fade-in-down {
+          from { opacity: 0; transform: translateY(-10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-down { animation: fade-in-down 0.3s ease-out; }
+
+        @keyframes scale-in {
+          from { opacity: 0; transform: scale(0.95); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        .animate-scale-in { animation: scale-in 0.2s ease-out; }
+      `}</style>
+    </div>
+  );
+}
+
+
